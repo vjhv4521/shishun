@@ -11,6 +11,7 @@ namespace SurvivalEngine
     /// Author: Indie Marc (Marc-Antoine Desbiens)
     /// </summary>
 
+    // 世界时间与模拟只由单机实例或联机权威端推进。
     [DefaultExecutionOrder(-1)]
     public class TheGame : MonoBehaviour
     {
@@ -32,15 +33,16 @@ namespace SurvivalEngine
         private bool scene_transition = false;
         private float game_speed = 1f;
         private float game_speed_per_sec = 0.002f;
-        private bool world_authority = true;
+        private bool world_authority = true; // 本机能否推进世界
 
         private static TheGame _instance;
 
+        // 入房创建临时世界，单机恢复最近进度，并确定本机是否负责模拟。
         void Awake()
         {
             _instance = this;
             Application.targetFrameRate = 120;
-            bool multiplayer = Haven.Gameplay.SurvivalMultiplayerRuntime.IsActive();
+            bool multiplayer = Haven.Gameplay.SurvivalMultiplayerRuntime.IsActive(); // 是否处于联机模式
             if (multiplayer)
                 PlayerData.BeginTransientSession("haven-multiplayer-session");
             else
@@ -148,6 +150,7 @@ namespace SurvivalEngine
             }
         }
 
+        // 非权威副本等待世界同步，避免本地时间和事件独立演进。
         void Update()
         {
             if (IsPaused())
@@ -372,6 +375,7 @@ namespace SurvivalEngine
             return paused_by_script;
         }
 
+        // 供其他组件判断能否修改世界状态。
         public bool IsWorldAuthority()
         {
             return world_authority;
@@ -428,6 +432,8 @@ namespace SurvivalEngine
             Save(PlayerData.Get().filename);
         }
 
+        // 向调用方返回真实写盘结果，并记录失败原因。
+        // filename 为文件名。
         public bool Save(string filename)
         {
             if (!SaveTool.IsValidFilename(filename))
@@ -442,7 +448,7 @@ namespace SurvivalEngine
             if (beforeSave != null)
                 beforeSave.Invoke(filename);
 
-            bool saved = PlayerData.TrySave(filename, PlayerData.Get(), out string error);
+            bool saved = PlayerData.TrySave(filename, PlayerData.Get(), out string error); // 保存结果
             if (!saved) Debug.LogError("World save failed: " + error);
             return saved;
         }

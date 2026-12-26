@@ -1,3 +1,4 @@
+﻿# 接收网关监听地址、补丁版本与可选的下载故障演示设置。
 [CmdletBinding()]
 param(
     [string]$ApiKey = $env:DeepSeek__ApiKey,
@@ -16,6 +17,7 @@ $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $gatewayProject = Join-Path $repositoryRoot 'Server\Haven.Gateway\Haven.Gateway.csproj'
 $patchVersionFile = Join-Path $repositoryRoot "Build\LocalServer\patches\PC\$AppVersion\DefaultPackage.version"
 
+# 从本机网卡和路由配置中解析可用于联机的地址。
 function Get-PrimaryLanContext {
     $configuration = Get-NetIPConfiguration -ErrorAction Stop |
         Where-Object {
@@ -47,6 +49,7 @@ function Get-PrimaryLanContext {
 }
 
 $lanContext = $null
+# 对外监听时核对实际网络环境，本机监听无需公布局域网地址。
 if ($ListenAddress -eq '0.0.0.0') {
     $lanContext = Get-PrimaryLanContext
     if ($lanContext.NetworkCategory -ne 'Private') {
@@ -54,6 +57,7 @@ if ($ListenAddress -eq '0.0.0.0') {
     }
 }
 
+# 通过进程配置提供模型调用参数，避免将其写入客户端资源。
 if ([string]::IsNullOrWhiteSpace($ApiKey)) {
     Write-Warning 'DeepSeek API Key is not configured; patch hosting is unaffected.'
 }
@@ -65,6 +69,7 @@ if (-not [string]::IsNullOrWhiteSpace($SharedToken)) {
     $env:Gateway__SharedToken = $SharedToken
 }
 
+# 核对目标应用版本对应的补丁指针。
 if (-not (Test-Path -LiteralPath $patchVersionFile -PathType Leaf)) {
     Write-Warning "Patch version file was not found: $patchVersionFile. Run Haven/Content/1. Build Current Assets and Publish Locally in Unity first."
 }
@@ -77,9 +82,11 @@ if ($lanContext) {
     Write-Host "Partner health check: http://$($lanContext.IPv4Address):$Port/health"
     Write-Host "Patch version URL: http://$($lanContext.IPv4Address):$Port/patches/PC/$AppVersion/DefaultPackage.version"
 }
+# 启用故障演示时明确提示当前下载行为。
 if ($SimulatePatchDownloadFailure) {
     Write-Warning 'Patch download failure mode is active: version and manifest requests succeed, while .rawfile/.bundle requests return HTTP 503.'
 }
 Write-Host 'Press Ctrl+C to stop the server.'
 
+# 使用本次设置的监听地址启动网关，避免启动配置覆盖参数。
 dotnet run --project $gatewayProject --no-launch-profile -- --urls $env:ASPNETCORE_URLS

@@ -7,9 +7,11 @@ using Microsoft.Extensions.Options;
 
 namespace Haven.Gateway.Services;
 
+// 负责管事对话的请求、解析和策略检查。
 public sealed class CampNpcChatGenerationService
 {
-    public const string PromptVersion = "camp-npc-chat-1";
+    public const string PromptVersion = "camp-npc-chat-1"; // 提示词版本
+    // 生成提示。
     private const string Prompt = """
         你是 Haven 荒野庇护所的营地管事。用简短、自然、温和的中文与玩家交谈，像一起维持营地的同伴。
         每次请求中的 context 是当前真实游戏状态；activeQuestId、activeHeld 和 completedToday 是任务事实。
@@ -20,10 +22,12 @@ public sealed class CampNpcChatGenerationService
         只返回一个 JSON 对象，严格仅含 reply 字段。reply 不超过 160 个汉字，例如：
         {"reply":"营地还没生起火，咱们先备些石料。等物资齐了，还得亲手把篝火搭起来。"}
         """;
-    private readonly HttpClient _http;
-    private readonly DeepSeekOptions _options;
-    private readonly ILogger<CampNpcChatGenerationService> _logger;
+    private readonly HttpClient _http; // 网络通信客户端
+    private readonly DeepSeekOptions _options; // 操作选项
+    private readonly ILogger<CampNpcChatGenerationService> _logger; // 日志记录器
 
+    // 注入模型通信配置与对话策略。
+    // http（网络通信客户端）、options（操作选项）、logger（日志记录器）。
     public CampNpcChatGenerationService(HttpClient http, IOptions<DeepSeekOptions> options,
         ILogger<CampNpcChatGenerationService> logger)
     {
@@ -32,15 +36,17 @@ public sealed class CampNpcChatGenerationService
         _logger = logger;
     }
 
+    // 校验玩家输入后请求模型，将答复限制在对话范围。
+    // request（请求数据）、cancellationToken（取消信号）。
     public async Task<CampNpcChatResponse> GenerateAsync(CampNpcChatRequest request, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_options.ApiKey)) throw new DeepSeekUnavailableException("DeepSeek is not configured.");
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken); // 调用时间预算
         budget.CancelAfter(TimeSpan.FromSeconds(8));
-        var watch = Stopwatch.StartNew();
+        var watch = Stopwatch.StartNew(); // 计时器
         try
         {
-            using var message = new HttpRequestMessage(HttpMethod.Post, _options.BaseUrl.TrimEnd('/') + "/chat/completions");
+            using var message = new HttpRequestMessage(HttpMethod.Post, _options.BaseUrl.TrimEnd('/') + "/chat/completions"); // 消息内容
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
             message.Content = JsonContent.Create(new
             {
@@ -55,6 +61,7 @@ public sealed class CampNpcChatGenerationService
             using var response = await _http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             if (!response.IsSuccessStatusCode) throw new DeepSeekUnavailableException($"Model returned HTTP {(int)response.StatusCode}.");
             using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(budget.Token), cancellationToken: budget.Token);
+            // 先检查外层响应形状，再把有效消息交给对话策略解析。
             if (json.RootElement.ValueKind != JsonValueKind.Object ||
                 !json.RootElement.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array ||
                 choices.GetArrayLength() == 0 || choices[0].ValueKind != JsonValueKind.Object ||
@@ -66,14 +73,17 @@ public sealed class CampNpcChatGenerationService
                 request.RequestId, _options.Model, PromptVersion, watch.ElapsedMilliseconds);
             return result;
         }
+        // 区分服务超时与调用方主动取消。
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
             throw new DeepSeekUnavailableException("Camp chat exceeded its time budget.", exception);
         }
+        // 将通信故障封装为上游服务不可用。
         catch (HttpRequestException exception)
         {
             throw new DeepSeekUnavailableException("DeepSeek could not be reached.", exception);
         }
+        // 响应格式不符合约定时拒绝返回正文。
         catch (JsonException exception)
         {
             throw new InvalidDataException("Invalid model JSON.", exception);

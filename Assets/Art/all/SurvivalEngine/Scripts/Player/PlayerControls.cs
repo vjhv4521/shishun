@@ -9,6 +9,7 @@ namespace SurvivalEngine
     /// Keyboard controls manager
     /// </summary>
 
+    // 防止文本输入和角色快捷键同时响应。
     public class PlayerControls : MonoBehaviour
     {
         public int player_id = 0;
@@ -96,6 +97,7 @@ namespace SurvivalEngine
             controls.Remove(this);
         }
 
+        // 输入框持有焦点时提前返回，避免打字触发暂停或操作角色。
         void Update()
         {
             move = Vector2.zero;
@@ -116,7 +118,7 @@ namespace SurvivalEngine
             press_ui_cancel = false;
 
             // Text entry must not also activate gameplay shortcuts or the pause menu.
-            var selectedUi = UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject;
+            var selectedUi = UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject; // 当前焦点控件
             if (selectedUi && selectedUi.TryGetComponent<TMPro.TMP_InputField>(out var textInput) && textInput.isFocused)
                 return;
 

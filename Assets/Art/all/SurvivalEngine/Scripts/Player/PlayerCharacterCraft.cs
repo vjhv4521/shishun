@@ -9,6 +9,7 @@ namespace SurvivalEngine
     /// Class that manages the player character crafting and building
     /// </summary>
     
+    // 将制作意图与建筑预览拆开，由权威端决定实际消耗。
     [RequireComponent(typeof(PlayerCharacter))]
     public class PlayerCharacterCraft : MonoBehaviour
     {
@@ -42,6 +43,7 @@ namespace SurvivalEngine
             }
         }
 
+        // 只有拥有者读取取消和暂停输入，远端副本不抢占按键。
         void Update()
         {
             if (TheGame.Get().IsPaused())
@@ -53,7 +55,7 @@ namespace SurvivalEngine
              build_timer += Time.deltaTime;
              craft_timer += Time.deltaTime;
 
-            var networkPlayer = character.GetComponent<Haven.Gameplay.NetworkSurvivalPlayerAdapter>();
+            var networkPlayer = character.GetComponent<Haven.Gameplay.NetworkSurvivalPlayerAdapter>(); // 联机角色
             PlayerControls controls = networkPlayer && !networkPlayer.IsLocalOwner
                 ? null : PlayerControls.Get(networkPlayer ? 0 : character.player_id);
 
@@ -197,6 +199,8 @@ namespace SurvivalEngine
 
         //----- Craftin process -----
 
+        // 普通配方直接提交制作命令，需要空间落点的配方进入放置流程。
+        // data 为制作配方。
         public void StartCraftingOrBuilding(CraftData data)
         {
             if (data != null && data.GetConstruction() == null && data.GetPlant() == null && data.GetCharacter() == null)
@@ -253,6 +257,8 @@ namespace SurvivalEngine
             }
         }
 
+        // 把配方标识、落点和预览朝向一起交给建造路由。
+        // pos 为目标世界坐标。
         public void StartCraftBuilding(Vector3 pos)
         {
             if (current_build_data != null && current_buildable != null && current_crafting == null)
@@ -403,6 +409,8 @@ namespace SurvivalEngine
         }
 
         //Order to move to and build there
+        // 提交后撤销本地预览，避免再次触发原地建造。
+        // pos 为目标世界坐标。
         public void BuildMoveAt(Vector3 pos)
         {
             if (current_build_data != null)
@@ -412,6 +420,7 @@ namespace SurvivalEngine
                 command.DataId = current_build_data.id;
                 command.Position = pos;
                 command.Rotation = current_buildable != null ? current_buildable.transform.rotation : Quaternion.identity;
+                // 网络端已接收建造意图，此处只撤销预览，实际消耗等快照确认。
                 if (Haven.Gameplay.SurvivalCommandRouting.TrySubmit(character, command))
                 {
                     CancelBuilding();

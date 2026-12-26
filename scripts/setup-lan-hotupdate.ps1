@@ -1,3 +1,4 @@
+﻿# 区分补丁服务与游戏传输端口，按开关决定是否应用局域网设置。
 [CmdletBinding()]
 param(
     [ValidateRange(1, 65535)]
@@ -16,6 +17,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+# 从可用网络接口中选择本次使用的局域网地址与网络配置。
 function Get-PrimaryLanContext {
     $configuration = Get-NetIPConfiguration -ErrorAction Stop |
         Where-Object {
@@ -48,12 +50,14 @@ function Get-PrimaryLanContext {
     }
 }
 
+# 检查当前进程能否执行需要管理员权限的配置步骤。
 function Test-IsAdministrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# 按服务用途、端口与协议统一管理对应的局域网规则。
 function Set-LanFirewallRule {
     param(
         [Parameter(Mandatory)] [string]$Name,
@@ -74,6 +78,7 @@ function Set-LanFirewallRule {
 }
 
 $lan = Get-PrimaryLanContext
+# 用选中网卡的地址拼出供客户端使用的补丁根路径。
 $patchHost = "http://$($lan.IPv4Address):$PatchPort/patches"
 $legacyRules = @(Get-NetFirewallRule -DisplayName 'havencamp' -ErrorAction SilentlyContinue)
 Write-Host "Active adapter: $($lan.InterfaceAlias)"
@@ -83,6 +88,7 @@ Write-Host "Server IPv4: $($lan.IPv4Address)"
 Write-Host "Patch version URL: $patchHost/PC/$AppVersion/DefaultPackage.version"
 Write-Host "Legacy broad 'havencamp' rules: $($legacyRules.Count)"
 
+# 仅查询时在修改系统配置之前结束。
 if ($DiscoverOnly) {
     Write-Host 'Discovery only: no network, firewall, or Unity project settings were changed.'
     return
@@ -100,6 +106,7 @@ if ($lan.NetworkCategory -eq 'Public') {
     $lan.NetworkCategory = 'Private'
 }
 
+# 再次确认网络类型，避免将规则应用到非专用网络。
 if ($lan.NetworkCategory -ne 'Private') {
     throw "Network category is $($lan.NetworkCategory); this setup only permits a Private network."
 }
@@ -114,6 +121,7 @@ if ($legacyRules.Count -gt 0) {
 }
 
 Set-LanFirewallRule -Name 'Haven Patch Server TCP 5080' -Protocol TCP -Port $PatchPort
+# 只有明确启用玩法通信才配置对应的游戏端口。
 if ($EnableGameplay) {
     Set-LanFirewallRule -Name 'Haven Game Server UDP 7770' -Protocol UDP -Port $GamePort
 }

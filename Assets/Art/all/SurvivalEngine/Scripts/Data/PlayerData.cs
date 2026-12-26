@@ -11,6 +11,7 @@ namespace SurvivalEngine
     /// The latest save file will be loaded automatically when starting the game
     /// </summary>
 
+    // 存档层隔离本地进度与仅在本局有效的联机数据。
     [System.Serializable]
     public class PlayerData
     {
@@ -53,7 +54,7 @@ namespace SurvivalEngine
 
         private static string file_loaded = "";
         private static PlayerData player_data = null;
-        private static bool transient_session = false;
+        private static bool transient_session = false; // 是否使用临时联机数据
 
         public const string last_save_id = "last_save_survival";
         public const string extension = ".survival";
@@ -598,15 +599,20 @@ namespace SurvivalEngine
             Save(file_loaded, this);
         }
 
+        // 保留原存档入口，失败原因交给 Unity 日志。
+        // filename（文件名）、data（世界存档数据）。
         public static void Save(string filename, PlayerData data)
         {
             if (!TrySave(filename, data, out string error))
                 Debug.LogError("World save failed: " + error);
         }
 
+        // 拒绝临时会话写盘，文件提交成功后才切换当前槽和最近记录。
+        // filename（文件名）、data（世界存档数据）、error（失败时返回的原因）。
         public static bool TrySave(string filename, PlayerData data, out string error)
         {
             error = null;
+            // 临时数据没有对应的单机槽，必须在更改最近存档之前返回。
             if (transient_session)
             {
                 error = "Multiplayer session data is temporary and cannot be written to disk.";
@@ -620,6 +626,7 @@ namespace SurvivalEngine
             data.filename = filename;
             data.last_save = DateTime.Now;
             data.version = Application.version;
+            // 磁盘提交失败时保留旧槽关联，下次继续仍能定位上次成功存档。
             if (!SaveTool.TrySaveFile(filename + extension, data, out error)) return false;
             player_data = data;
             file_loaded = filename;
@@ -633,6 +640,8 @@ namespace SurvivalEngine
         }
 
         //You should reload the scene right after NewGame
+        // 新建本地世界时解除联机写入限制。
+        // filename 为文件名。
         public static PlayerData NewGame(string filename)
         {
             transient_session = false;
@@ -642,6 +651,8 @@ namespace SurvivalEngine
             return player_data;
         }
 
+        // 读取本地槽前退出临时模式。
+        // filename 为文件名。
         public static PlayerData Load(string filename)
         {
             transient_session = false;
@@ -698,6 +709,7 @@ namespace SurvivalEngine
             return SaveTool.DoesFileExist(filename + extension);
         }
 
+        // 卸载时清除临时标记，避免影响下一局。
         public static void Unload()
         {
             player_data = null;
@@ -705,6 +717,8 @@ namespace SurvivalEngine
             transient_session = false;
         }
 
+        // 为房间分配独立的内存数据，清空文件关联并修复初始结构。
+        // sessionId 为会话标识。
         public static PlayerData BeginTransientSession(string sessionId)
         {
             transient_session = true;
@@ -714,6 +728,7 @@ namespace SurvivalEngine
             return player_data;
         }
 
+        // 离房时直接丢弃临时世界，不覆盖最近的单机存档。
         public static void EndTransientSession()
         {
             player_data = null;
@@ -721,6 +736,7 @@ namespace SurvivalEngine
             transient_session = false;
         }
 
+        // 供菜单和保存入口判断当前世界能否持久化。
         public static bool IsTransientSession()
         {
             return transient_session;

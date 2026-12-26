@@ -3,13 +3,17 @@ using Haven.Framework.Services;
 
 namespace Haven.Networking
 {
+    // 将外部生成的任务限制在游戏支持的规则内。
     public static class QuestResponseValidator
     {
+        // 逐项核对任务类型、物资、数量与奖励。
+        // value 为待校验的任务答复。
         public static FrameworkResult<AiQuestResponse> Validate(AiQuestResponse value)
         {
             value.RequestId = (value.RequestId ?? string.Empty).Trim();
             value.Dialogue = (value.Dialogue ?? string.Empty).Trim();
             value.QuestType = (value.QuestType ?? string.Empty).Trim();
+            // 在比较允许列表前清理输入两端空白，未知目标不能直接进入游戏规则。
             value.TargetId = (value.TargetId ?? string.Empty).Trim();
             value.RewardId = (value.RewardId ?? string.Empty).Trim();
 
@@ -29,6 +33,8 @@ namespace Haven.Networking
             return FrameworkResult<AiQuestResponse>.Success(value);
         }
 
+        // 在外部生成不可用时建立符合规则的固定任务。
+        // requestId 为请求标识。
         public static AiQuestResponse CreateFallback(string requestId)
         {
             return new AiQuestResponse
@@ -43,6 +49,8 @@ namespace Haven.Networking
             };
         }
 
+        // 封装被拒绝的具体原因。
+        // code（诊断代码）、message（消息内容）。
         private static FrameworkResult<AiQuestResponse> Failure(string code, string message)
         {
             return FrameworkResult<AiQuestResponse>.Failure(new FrameworkError(code, message, "AIGCValidation"));

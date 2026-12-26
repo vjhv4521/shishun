@@ -9,15 +9,18 @@ using HybridCLR;
 
 namespace Haven.Framework.HotUpdate
 {
+    // 按基础元数据、业务程序集、入口实例的依赖顺序启动热更代码。
     public sealed class HybridClrHotfixLoader
     {
-        private const string Module = "HybridCLR";
-        private readonly FrameworkContext _context;
-        private readonly HotUpdateSettings _settings;
-        private readonly IResourceService _resources;
-        private readonly Action<HotUpdateProgress> _report;
-        private IHotfixEntry _entry;
+        private const string Module = "HybridCLR"; // 模块
+        private readonly FrameworkContext _context; // 运行上下文
+        private readonly HotUpdateSettings _settings; // 运行设置
+        private readonly IResourceService _resources; // 资源服务
+        private readonly Action<HotUpdateProgress> _report; // 进度回调
+        private IHotfixEntry _entry; // 热更入口
 
+        // 保留运行环境及进度通知渠道。
+        // context（运行上下文）、report（进度回调）。
         public HybridClrHotfixLoader(FrameworkContext context, Action<HotUpdateProgress> report)
         {
             _context = context ?? throw new ArgumentNullException(nameof(context));
@@ -27,9 +30,10 @@ namespace Haven.Framework.HotUpdate
             Result = FrameworkResult.Failure(new FrameworkError("HYBRID_NOT_STARTED", "HybridCLR loader has not started.", Module));
         }
 
-        public FrameworkResult Result { get; private set; }
-        public bool IsRunning => _entry != null;
+        public FrameworkResult Result { get; private set; } // 处理结果
+        public bool IsRunning => _entry != null; // 是否运行中
 
+        // 按运行模式准备所需程序集，只有前置步骤成功才创建入口。
         public IEnumerator Run()
         {
 #if !UNITY_EDITOR
@@ -47,21 +51,28 @@ namespace Haven.Framework.HotUpdate
             yield return StartEntry();
         }
 
+        // 驱动当前热更实例的帧更新。
+        // deltaTime 为帧间隔（秒）。
         public void Tick(float deltaTime)
         {
             _entry?.Tick(deltaTime);
         }
 
+        // 驱动物理时间步对应的业务。
+        // fixedDeltaTime 为固定步长（秒）。
         public void FixedTick(float fixedDeltaTime)
         {
             _entry?.FixedTick(fixedDeltaTime);
         }
 
+        // 转发本帧最后阶段的业务。
+        // deltaTime 为帧间隔（秒）。
         public void LateTick(float deltaTime)
         {
             _entry?.LateTick(deltaTime);
         }
 
+        // 通知入口退出，释放本轮加载持有的状态。
         public void Shutdown()
         {
             if (_entry == null)
@@ -70,6 +81,7 @@ namespace Haven.Framework.HotUpdate
             {
                 _entry.Shutdown();
             }
+            // 记录业务退出异常，继续解除加载器状态。
             catch (Exception exception)
             {
                 GameLog.Error(Module, "Hotfix shutdown failed.", "HOTFIX_SHUTDOWN_FAILED", exception, _context.CorrelationId);
@@ -80,9 +92,10 @@ namespace Haven.Framework.HotUpdate
             }
         }
 
+        // 逐个补充基础程序集元数据，支持热更泛型调用。
         private IEnumerator LoadAotMetadata()
         {
-            var locations = _settings.AotMetadataLocations;
+            var locations = _settings.AotMetadataLocations; // 资源位置列表
             if (locations.Length == 0)
             {
                 Result = FrameworkResult.Success();
@@ -90,11 +103,13 @@ namespace Haven.Framework.HotUpdate
                 yield break;
             }
 
+            // 逐份加载基础程序集元数据并更新进度。
             for (var index = 0; index < locations.Length; index++)
             {
-                var location = locations[index];
-                FrameworkResult<byte[]> loadResult = default;
+                var location = locations[index]; // 资源地址
+                FrameworkResult<byte[]> loadResult = default; // 加载结果
                 yield return _resources.LoadRawBytes(location, value => loadResult = value);
+                // 无法读取元数据时记录具体地址并终止本轮加载。
                 if (!loadResult.Succeeded)
                 {
                     Result = FrameworkResult.Failure(new FrameworkError(
@@ -111,6 +126,7 @@ namespace Haven.Framework.HotUpdate
                 {
                     errorCode = RuntimeApi.LoadMetadataForAOTAssembly(loadResult.Value, HomologousImageMode.SuperSet);
                 }
+                // 把元数据加载异常关联到对应资源。
                 catch (Exception exception)
                 {
                     Result = FrameworkResult.Failure(new FrameworkError(
@@ -122,6 +138,7 @@ namespace Haven.Framework.HotUpdate
                     yield break;
                 }
 
+                // 区分可接受的元数据返回值和真正的加载错误，失败时保留资源位置。
                 if (errorCode != LoadImageErrorCode.OK && errorCode != LoadImageErrorCode.HOMOLOGOUS_ASSEMBLY_HAS_LOADED)
                 {
                     Result = FrameworkResult.Failure(new FrameworkError(
@@ -136,9 +153,10 @@ namespace Haven.Framework.HotUpdate
             Result = FrameworkResult.Success();
         }
 
+        // 按配置顺序读入业务字节并加载程序集。
         private IEnumerator LoadHotfixAssemblies()
         {
-            var descriptors = _settings.HotUpdateAssemblies;
+            var descriptors = _settings.HotUpdateAssemblies; // 程序集描述集合
             if (descriptors.Length == 0)
             {
                 Result = FrameworkResult.Failure(new FrameworkError("HOTFIX_ASSEMBLY_EMPTY", "No hotfix assemblies are configured.", Module));
@@ -146,12 +164,14 @@ namespace Haven.Framework.HotUpdate
             }
 
 #if UNITY_EDITOR
+            // 编辑器可以复用当前域已加载的程序集，避免重复定义同名类型。
             if (_settings.UseLoadedHotfixAssemblyInEditor)
             {
                 var missing = descriptors
                     .Where(descriptor => descriptor != null && FindLoadedAssembly(descriptor.AssemblyName) == null)
                     .Select(descriptor => descriptor.AssemblyName)
                     .ToArray();
+                // 当前域已有全部目标程序集时直接复用。
                 if (missing.Length == 0)
                 {
                     Result = FrameworkResult.Success();
@@ -167,22 +187,24 @@ namespace Haven.Framework.HotUpdate
             }
 #endif
 
+            // 按配置顺序加载每个业务程序集。
             for (var index = 0; index < descriptors.Length; index++)
             {
-                var descriptor = descriptors[index];
+                var descriptor = descriptors[index]; // 程序集描述
                 if (descriptor == null || string.IsNullOrWhiteSpace(descriptor.AssemblyName) || string.IsNullOrWhiteSpace(descriptor.Location))
                 {
                     Result = FrameworkResult.Failure(new FrameworkError("HOTFIX_DESCRIPTOR_INVALID", $"Hotfix assembly descriptor at index {index} is invalid.", Module));
                     yield break;
                 }
 
+                // 同名程序集已经存在时避免再次装载字节。
                 if (FindLoadedAssembly(descriptor.AssemblyName) != null)
                 {
                     Report(HotUpdateStage.LoadHotfixAssemblies, (index + 1f) / descriptors.Length, $"Assembly already loaded: {descriptor.AssemblyName}.");
                     continue;
                 }
 
-                FrameworkResult<byte[]> loadResult = default;
+                FrameworkResult<byte[]> loadResult = default; // 加载结果
                 yield return _resources.LoadRawBytes(descriptor.Location, value => loadResult = value);
                 if (!loadResult.Succeeded)
                 {
@@ -199,6 +221,7 @@ namespace Haven.Framework.HotUpdate
                 {
                     Assembly.Load(loadResult.Value);
                 }
+                // 记录具体装载故障并停止启动。
                 catch (Exception exception)
                 {
                     Result = FrameworkResult.Failure(new FrameworkError(
@@ -216,10 +239,12 @@ namespace Haven.Framework.HotUpdate
             Result = FrameworkResult.Success();
         }
 
+        // 按配置的类型名创建契约实例并初始化。
         private IEnumerator StartEntry()
         {
             Report(HotUpdateStage.StartHotfix, 0f, $"Starting {_settings.HotfixEntryType}.");
-            Type entryType = null;
+            Type entryType = null; // 入口类型
+            // 在当前域查找实现指定入口类型的程序集。
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
                 entryType = assembly.GetType(_settings.HotfixEntryType, false);
@@ -232,6 +257,7 @@ namespace Haven.Framework.HotUpdate
                 Result = FrameworkResult.Failure(new FrameworkError("HOTFIX_ENTRY_NOT_FOUND", $"Hotfix entry type not found: {_settings.HotfixEntryType}.", Module));
                 yield break;
             }
+            // 只有实现入口契约的类型才能接收后续生命周期调用。
             if (!typeof(IHotfixEntry).IsAssignableFrom(entryType))
             {
                 Result = FrameworkResult.Failure(new FrameworkError("HOTFIX_ENTRY_CONTRACT", $"{entryType.FullName} must implement {typeof(IHotfixEntry).FullName}.", Module));
@@ -242,17 +268,19 @@ namespace Haven.Framework.HotUpdate
             {
                 _entry = (IHotfixEntry)Activator.CreateInstance(entryType);
             }
+            // 入口构造失败时无法继续驱动业务。
             catch (Exception exception)
             {
                 Result = FrameworkResult.Failure(new FrameworkError("HOTFIX_ENTRY_CREATE_FAILED", $"Could not create {entryType.FullName}.", Module, false, exception));
                 yield break;
             }
 
-            IEnumerator initializer;
+            IEnumerator initializer; // 初始化过程
             try
             {
                 initializer = _entry.Initialize(new HotfixContext(_context));
             }
+            // 初始化异常需反馈给启动界面。
             catch (Exception exception)
             {
                 _entry = null;
@@ -267,6 +295,8 @@ namespace Haven.Framework.HotUpdate
             Report(HotUpdateStage.StartHotfix, 1f, "Hotfix entry started.");
         }
 
+        // 从当前应用域寻找已经加载的同名程序集。
+        // assemblyName 为程序集名称。
         private static Assembly FindLoadedAssembly(string assemblyName)
         {
             if (string.IsNullOrWhiteSpace(assemblyName))
@@ -275,6 +305,8 @@ namespace Haven.Framework.HotUpdate
                 assembly => string.Equals(assembly.GetName().Name, assemblyName, StringComparison.Ordinal));
         }
 
+        // 将加载阶段及完成度交给框架。
+        // stage（热更新阶段）、progress（当前进度）、message（消息内容）。
         private void Report(HotUpdateStage stage, float progress, string message)
         {
             _report?.Invoke(new HotUpdateProgress(stage, progress, message));

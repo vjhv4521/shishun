@@ -10,47 +10,50 @@ using UnityEngine;
 namespace Haven.Framework.Demo
 {
     /// <summary>AOT-only IMGUI view. Room behavior lives in the Hotfix LobbyPresenter.</summary>
+    // 汇总启动进度、房间操作、玩法快照及场景标记。
     public sealed class HavenDemoHud : MonoBehaviour
     {
-        [SerializeField] private string host = "127.0.0.1";
-        [SerializeField] private ushort port = 7770;
-        [SerializeField] private string displayName = "幸存者";
-        [SerializeField] private string roomCode = string.Empty;
+        [SerializeField] private string host = "127.0.0.1"; // 服务器地址
+        [SerializeField] private ushort port = 7770; // 连接端口
+        [SerializeField] private string displayName = "幸存者"; // 显示昵称
+        [SerializeField] private string roomCode = string.Empty; // 房间码
 
-        private NetworkState _networkState = NetworkState.Disconnected;
-        private RoomSnapshot _room = RoomSnapshot.Empty;
-        private string _status = "正在启动 Framework…";
-        private string _loadMessage = string.Empty;
-        private float _loadProgress;
-        private bool _busy;
-        private GUIStyle _boxStyle;
-        private GameBootstrap _observedBootstrap;
-        private readonly HotUpdateUiModel _updateUi = new HotUpdateUiModel();
-        private Sprite _hotUpdateBadge;
-        private string _hotUpdateAnnouncement = string.Empty;
-        private string _hotUpdateContentVersion = string.Empty;
-        private ICoopGameplayService _gameplayService;
-        private IDisposable _gameplaySubscription;
-        private GameplaySnapshot _gameplay = GameplaySnapshot.Empty;
-        private string _gameplayStatus = "正在等待服务端状态…";
-        private bool _gameplayBusy;
-        private bool _gameplayRefreshRequested;
-        private long _visualRevision = -1;
-        private readonly Dictionary<string, GameObject> _gameplayVisuals = new Dictionary<string, GameObject>();
+        private NetworkState _networkState = NetworkState.Disconnected; // 连接阶段
+        private RoomSnapshot _room = RoomSnapshot.Empty; // 当前房间
+        private string _status = "正在启动 Framework…"; // 状态提示
+        private string _loadMessage = string.Empty; // 加载提示
+        private float _loadProgress; // 加载进度
+        private bool _busy; // 是否正在处理请求
+        private GUIStyle _boxStyle; // 界面框样式
+        private GameBootstrap _observedBootstrap; // 当前监听的启动实例
+        private readonly HotUpdateUiModel _updateUi = new HotUpdateUiModel(); // 更新界面模型
+        private Sprite _hotUpdateBadge; // 补丁图标
+        private string _hotUpdateAnnouncement = string.Empty; // 更新公告
+        private string _hotUpdateContentVersion = string.Empty; // 热更内容版本
+        private ICoopGameplayService _gameplayService; // 协作玩法服务
+        private IDisposable _gameplaySubscription; // 玩法订阅凭据
+        private GameplaySnapshot _gameplay = GameplaySnapshot.Empty; // 玩法状态
+        private string _gameplayStatus = "正在等待服务端状态…"; // 玩法反馈
+        private bool _gameplayBusy; // 是否正在请求玩法操作
+        private bool _gameplayRefreshRequested; // 是否已请求刷新
+        private long _visualRevision = -1; // 已呈现的修订号
+        private readonly Dictionary<string, GameObject> _gameplayVisuals = new Dictionary<string, GameObject>(); // 游戏世界标记
 
-        public event Action ConnectRequested;
-        public event Action DisconnectRequested;
-        public event Action CreateRequested;
-        public event Action JoinRequested;
-        public event Action<bool> ReadyRequested;
-        public event Action StartRequested;
-        public event Action LeaveRequested;
+        public event Action ConnectRequested; // 连接请求事件
+        public event Action DisconnectRequested; // 断开请求事件
+        public event Action CreateRequested; // 建房请求事件
+        public event Action JoinRequested; // 入房请求事件
+        public event Action<bool> ReadyRequested; // 准备请求事件
+        public event Action StartRequested; // 开始请求事件
+        public event Action LeaveRequested; // 离房请求事件
 
-        public string Host => string.IsNullOrWhiteSpace(host) ? "127.0.0.1" : host.Trim();
-        public ushort Port => port == 0 ? (ushort)7770 : port;
-        public string DisplayName => displayName;
-        public string RoomCode => roomCode;
+        public string Host => string.IsNullOrWhiteSpace(host) ? "127.0.0.1" : host.Trim(); // 服务器地址
+        public ushort Port => port == 0 ? (ushort)7770 : port; // 连接端口
+        public string DisplayName => displayName; // 显示昵称
+        public string RoomCode => roomCode; // 房间码
 
+        // 填入初始连接地址供玩家确认。
+        // defaultHost（默认主机）、defaultPort（默认端口）。
         public void SetDefaultEndpoint(string defaultHost, ushort defaultPort)
         {
             if (!string.IsNullOrWhiteSpace(defaultHost))
@@ -59,21 +62,28 @@ namespace Haven.Framework.Demo
                 port = defaultPort;
         }
 
+        // 由常驻界面组件启动操作协程。
+        // routine 为协程过程。
         public Coroutine Run(IEnumerator routine)
         {
             return routine == null ? null : StartCoroutine(routine);
         }
 
+        // 呈现连接状态及端点信息。
+        // state 为当前状态。
         public void SetNetworkState(NetworkState state)
         {
             _networkState = state;
         }
 
+        // 刷新成员列表和准备状态。
+        // snapshot 为房间成员与阶段。
         public void SetRoom(RoomSnapshot snapshot)
         {
             _room = snapshot;
             if (snapshot.HasRoom)
                 roomCode = snapshot.RoomCode;
+            // 离开对局时移除上一局的世界表现。
             if (snapshot.Phase != RoomPhase.InGame)
             {
                 _gameplay = GameplaySnapshot.Empty;
@@ -82,22 +92,30 @@ namespace Haven.Framework.Demo
             }
         }
 
+        // 请求在途期间限制重复操作。
+        // value 表示是否暂时禁用操作。
         public void SetBusy(bool value)
         {
             _busy = value;
         }
 
+        // 更新玩家可见的状态说明。
+        // value 为界面提示。
         public void SetStatus(string value)
         {
             _status = value ?? string.Empty;
         }
 
+        // 保存房间进入场景的进度。
+        // progress 为当前进度。
         public void SetLoadProgress(RoomGameLoadProgressChanged progress)
         {
             _loadProgress = progress.Progress;
             _loadMessage = progress.Message;
         }
 
+        // 记录当前演示版本与公告。
+        // badge（补丁标记）、announcement（公告内容）、contentVersion（内容版本）。
         public void SetHotUpdateDemo(Sprite badge, string announcement, string contentVersion)
         {
             _hotUpdateBadge = badge;
@@ -105,6 +123,7 @@ namespace Haven.Framework.Demo
             _hotUpdateContentVersion = contentVersion ?? string.Empty;
         }
 
+        // 离开演示时移除旧版本提示。
         public void ClearHotUpdateDemo()
         {
             _hotUpdateBadge = null;
@@ -112,6 +131,7 @@ namespace Haven.Framework.Demo
             _hotUpdateContentVersion = string.Empty;
         }
 
+        // 检查框架和玩法服务是否可用。
         private void Update()
         {
             ObserveBootstrap(GameBootstrap.Instance);
@@ -130,6 +150,7 @@ namespace Haven.Framework.Demo
             SyncGameplayVisuals();
         }
 
+        // 界面停用时解绑监听并清理场景标记。
         private void OnDisable()
         {
             ObserveBootstrap(null);
@@ -137,12 +158,14 @@ namespace Haven.Framework.Demo
             ClearGameplayVisuals();
         }
 
+        // 按启动和联机阶段绘制相应界面。
         private void OnGUI()
         {
 #if (UNITY_SERVER || HAVEN_SERVER_BUILD) && !UNITY_EDITOR
             return;
 #endif
             ObserveBootstrap(GameBootstrap.Instance);
+            // 启动遮罩优先于大厅，避免资源未就绪时收到联机操作。
             if (ShouldDrawHotUpdateOverlay())
             {
                 DrawHotUpdateOverlay();
@@ -161,6 +184,7 @@ namespace Haven.Framework.Demo
             GUILayout.Label($"网络: {_networkState}");
             DrawHotUpdateDemo();
 
+            // 先区分连接阶段，再按是否已经加入房间选择对应界面。
             if (_networkState != NetworkState.Connected)
                 DrawConnectionPage();
             else if (!_room.HasRoom)
@@ -179,6 +203,8 @@ namespace Haven.Framework.Demo
             GUILayout.EndArea();
         }
 
+        // 跟踪框架入口变化，避免继续监听旧实例。
+        // bootstrap 为框架入口。
         private void ObserveBootstrap(GameBootstrap bootstrap)
         {
             if (_observedBootstrap == bootstrap)
@@ -192,9 +218,11 @@ namespace Haven.Framework.Demo
             OnHotUpdateProgress(_observedBootstrap.LastProgress);
         }
 
+        // 服务就绪后绑定快照变化。
         private void EnsureGameplayBinding()
         {
             var context = GameBootstrap.Instance?.Context;
+            // 切换场景后重新解析实际服务，旧订阅不能留在失效的上下文中。
             if (context == null || !context.Services.TryResolve<ICoopGameplayService>(out var service))
             {
                 if (_gameplayService != null)
@@ -209,6 +237,7 @@ namespace Haven.Framework.Demo
             _gameplaySubscription = context.Events.Subscribe<GameplaySnapshotChanged>(OnGameplaySnapshotChanged);
         }
 
+        // 从旧玩法服务移除监听。
         private void UnbindGameplay()
         {
             _gameplaySubscription?.Dispose();
@@ -219,16 +248,21 @@ namespace Haven.Framework.Demo
             _gameplay = GameplaySnapshot.Empty;
         }
 
+        // 收到新快照后刷新场景表现。
+        // changed 为玩法状态变化事件。
         private void OnGameplaySnapshotChanged(GameplaySnapshotChanged changed)
         {
             _gameplay = changed.Snapshot;
         }
 
+        // 将框架进度交给界面模型。
+        // progress 为当前进度。
         private void OnHotUpdateProgress(HotUpdateProgress progress)
         {
             _updateUi.Observe(progress, Time.realtimeSinceStartup);
         }
 
+        // 判断当前是否应优先展示更新遮罩。
         private bool ShouldDrawHotUpdateOverlay()
         {
             if (!_observedBootstrap || _observedBootstrap.State != BootstrapState.Running)
@@ -236,6 +270,7 @@ namespace Haven.Framework.Demo
             return _updateUi.ShouldDraw(_observedBootstrap.State, Time.realtimeSinceStartup);
         }
 
+        // 显示当前更新步骤及失败重试入口。
         private void DrawHotUpdateOverlay()
         {
             _boxStyle ??= new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 16 };
@@ -258,6 +293,7 @@ namespace Haven.Framework.Demo
                 return;
             }
 
+            // 失败时根据错误类型提供重试或诊断提示。
             if (state == BootstrapState.Failed)
             {
                 var error = _observedBootstrap.LastError;
@@ -266,6 +302,7 @@ namespace Haven.Framework.Demo
                 if (error != null)
                     GUILayout.Label($"错误码：{error.Code}");
                 DrawDownloadSummary();
+                // 只有框架允许重试时才开放按钮，避免重复启动未完成的流程。
                 GUI.enabled = _observedBootstrap.CanRetry;
                 if (GUILayout.Button(_observedBootstrap.CanRetry ? "重试下载" : "需要重新安装客户端", GUILayout.Height(38f)))
                 {
@@ -284,6 +321,7 @@ namespace Haven.Framework.Demo
             GUILayout.EndArea();
         }
 
+        // 展示资源数量、已下载字节和总量。
         private void DrawDownloadSummary()
         {
             if (!_updateUi.DownloadObserved)
@@ -297,6 +335,7 @@ namespace Haven.Framework.Demo
             GUILayout.Label($"数据：{FormatBytes(_updateUi.DownloadedBytes)}/{FormatBytes(_updateUi.TotalBytes)}");
         }
 
+        // 显示用于辨认补丁版本的界面内容。
         private void DrawHotUpdateDemo()
         {
             if (!_hotUpdateBadge && string.IsNullOrEmpty(_hotUpdateAnnouncement))
@@ -313,6 +352,8 @@ namespace Haven.Framework.Demo
             GUILayout.EndHorizontal();
         }
 
+        // 把框架内部启动阶段转换为玩家提示。
+        // stage 为热更新阶段。
         internal static string ToChineseStage(HotUpdateStage stage)
         {
             return stage switch
@@ -330,6 +371,8 @@ namespace Haven.Framework.Demo
             };
         }
 
+        // 根据更新故障给出中文原因和可执行的处理方式。
+        // error 为失败原因。
         internal static string ToChineseHotUpdateError(FrameworkError error)
         {
             if (error == null)
@@ -345,6 +388,8 @@ namespace Haven.Framework.Demo
             };
         }
 
+        // 根据字节数量选择可读单位。
+        // bytes 为待显示的字节数。
         internal static string FormatBytes(long bytes)
         {
             if (bytes < 1024)
@@ -354,13 +399,14 @@ namespace Haven.Framework.Demo
             return $"{bytes / (1024f * 1024f):0.0} MiB";
         }
 
+        // 绘制连接目标和操作按钮。
         private void DrawConnectionPage()
         {
             GUILayout.Space(10f);
             GUILayout.Label("服务器地址");
             GUILayout.BeginHorizontal();
             host = GUILayout.TextField(host, GUILayout.Width(300f));
-            var portText = GUILayout.TextField(port.ToString(), GUILayout.Width(100f));
+            var portText = GUILayout.TextField(port.ToString(), GUILayout.Width(100f)); // 端口文本
             if (ushort.TryParse(portText, out var parsedPort) && parsedPort > 0)
                 port = parsedPort;
             GUILayout.EndHorizontal();
@@ -378,6 +424,7 @@ namespace Haven.Framework.Demo
             GUI.enabled = true;
         }
 
+        // 提供建房和加入房间的操作。
         private void DrawLobbyPage()
         {
             GUILayout.Space(10f);
@@ -397,6 +444,7 @@ namespace Haven.Framework.Demo
             GUI.enabled = true;
         }
 
+        // 列出房间成员并按身份开放准备或开局按钮。
         private void DrawRoomPage()
         {
             GUILayout.Space(10f);
@@ -404,11 +452,12 @@ namespace Haven.Framework.Demo
             GUILayout.Label($"成员：{_room.MemberCount}/{_room.MaximumPlayers}　阶段：{_room.Phase}");
             GUILayout.Space(6f);
 
-            var localIsHost = false;
-            var localIsReady = false;
+            var localIsHost = false; // 本机是否为房主
+            var localIsReady = false; // 本机是否已准备
+            // 逐行显示房主、本人和各成员的准备状态。
             foreach (var member in _room.Members ?? Array.Empty<RoomMemberSnapshot>())
             {
-                var suffix = member.IsHost ? " [房主]" : member.IsReady ? " [已准备]" : " [未准备]";
+                var suffix = member.IsHost ? " [房主]" : member.IsReady ? " [已准备]" : " [未准备]"; // 后缀
                 GUILayout.Label($"• {member.DisplayName}{suffix}");
                 if (member.MemberId == _room.LocalMemberId)
                 {
@@ -428,6 +477,7 @@ namespace Haven.Framework.Demo
             GUI.enabled = true;
         }
 
+        // 展示对局中的网络和角色状态。
         private void DrawInGamePanel()
         {
             GUILayout.BeginArea(new Rect(16f, 16f, 310f, 115f), "多人游戏", GUI.skin.box);
@@ -439,12 +489,14 @@ namespace Haven.Framework.Demo
             GUILayout.EndArea();
         }
 
+        // 根据快照展示可用玩法操作。
         private void DrawGameplayPanel()
         {
-            var width = 410f;
+            var width = 410f; // 宽度
             GUILayout.BeginArea(new Rect(Mathf.Max(340f, Screen.width - width - 16f), 16f, width, 650f),
                 "WP4 服务端权威玩法", GUI.skin.box);
 
+            // 本机状态还未同步时不能根据他人的角色位置计算操作距离。
             if (!_gameplay.TryGetLocalPlayer(out var player))
             {
                 GUILayout.Label("正在等待服务端发送完整世界快照…");
@@ -459,7 +511,7 @@ namespace Haven.Framework.Demo
             GUILayout.Space(4f);
             GUILayout.Label("个人探索记录");
             GUILayout.Label($"采集木材 {quest.CollectedWood}　建造火堆 {quest.BuiltCampfires}　击败敌人 {quest.DefeatedEnemies}");
-            var shared = _gameplay.SharedQuest;
+            var shared = _gameplay.SharedQuest; // 共享状态
             GUILayout.Label($"共享委托：木材 {shared.WoodContributed}/{shared.WoodRequired}　石材 {shared.StoneContributed}/{shared.StoneRequired}　贡献者 {shared.ContributorCount}/{shared.RequiredContributors}");
             GUILayout.Label(shared.Dialogue ?? string.Empty);
             GUI.enabled = !_gameplayBusy && shared.IsComplete && !shared.LocalRewardClaimed;
@@ -478,16 +530,17 @@ namespace Haven.Framework.Demo
 
             GUILayout.Space(6f);
             GUILayout.Label("资源（靠近至 3.25 米后采集）");
+            // 根据剩余量和距离呈现可采集目标。
             foreach (var node in _gameplay.ResourceNodes ?? Array.Empty<GameplayResourceNodeSnapshot>())
             {
                 GUILayout.BeginHorizontal();
-                var distance = HorizontalDistance(player.Position, node.Position);
+                var distance = HorizontalDistance(player.Position, node.Position); // 交互距离
                 var state = node.Remaining > 0 ? $"{node.Remaining}/{node.Capacity}" : $"刷新 {node.RespawnRemainingSeconds:0.0}s";
                 GUILayout.Label($"{node.ItemId}　{state}　{distance:0.0}m", GUILayout.Width(280f));
                 GUI.enabled = !_gameplayBusy && node.Remaining > 0 && distance <= 3.25f;
                 if (GUILayout.Button("采集", GUILayout.Width(80f)))
                 {
-                    var nodeId = node.NodeId;
+                    var nodeId = node.NodeId; // 采集点编号
                     RunGameplayRequest(callback => _gameplayService.Collect(nodeId, callback), $"已采集 {node.ItemId}。");
                 }
                 GUI.enabled = true;
@@ -502,12 +555,12 @@ namespace Haven.Framework.Demo
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("篝火（2 木 + 1 石）"))
             {
-                var position = player.Position + new Vector3(2f, 0f, 0f);
+                var position = player.Position + new Vector3(2f, 0f, 0f); // 三维世界坐标
                 RunGameplayRequest(callback => _gameplayService.Build(GameplayBuildingTypes.Firepit, position, 0f, callback), "火堆建造成功。");
             }
             if (GUILayout.Button("木墙（3 木）"))
             {
-                var position = player.Position + new Vector3(0f, 0f, 2f);
+                var position = player.Position + new Vector3(0f, 0f, 2f); // 三维世界坐标
                 RunGameplayRequest(callback => _gameplayService.Build(GameplayBuildingTypes.WallWood, position, 0f, callback), "木墙建造成功。");
             }
             GUILayout.EndHorizontal();
@@ -516,16 +569,17 @@ namespace Haven.Framework.Demo
 
             GUILayout.Space(6f);
             GUILayout.Label("敌人（靠近至 3.5 米后攻击）");
+            // 按敌人状态决定可用的攻击入口。
             foreach (var enemy in _gameplay.Enemies ?? Array.Empty<GameplayEnemySnapshot>())
             {
                 GUILayout.BeginHorizontal();
-                var distance = HorizontalDistance(player.Position, enemy.Position);
+                var distance = HorizontalDistance(player.Position, enemy.Position); // 交互距离
                 var state = enemy.IsAlive ? $"生命 {enemy.Health}/{enemy.MaximumHealth}" : $"复活 {enemy.RespawnRemainingSeconds:0.0}s";
                 GUILayout.Label($"{enemy.EnemyId}　{state}　{distance:0.0}m", GUILayout.Width(280f));
                 GUI.enabled = !_gameplayBusy && enemy.IsAlive && distance <= 3.5f;
                 if (GUILayout.Button("攻击", GUILayout.Width(80f)))
                 {
-                    var enemyId = enemy.EnemyId;
+                    var enemyId = enemy.EnemyId; // 敌人编号
                     RunGameplayRequest(callback => _gameplayService.Attack(enemyId, callback), "攻击已由服务端结算。");
                 }
                 GUI.enabled = true;
@@ -541,6 +595,8 @@ namespace Haven.Framework.Demo
             GUILayout.EndArea();
         }
 
+        // 等待服务返回并把结果反馈到界面。
+        // requestFactory（请求构造函数）、successMessage（成功提示）。
         private void RunGameplayRequest(
             Func<Action<FrameworkResult<GameplaySnapshot>>, IEnumerator> requestFactory,
             string successMessage)
@@ -563,8 +619,10 @@ namespace Haven.Framework.Demo
             }));
         }
 
+        // 根据最新快照更新、创建或移除世界标记。
         private void SyncGameplayVisuals()
         {
+            // 快照为空或已经离开对局时回收临时标记。
             if (_room.Phase != RoomPhase.InGame || !_gameplay.HasState)
             {
                 ClearGameplayVisuals();
@@ -573,11 +631,12 @@ namespace Haven.Framework.Demo
             if (_visualRevision == _gameplay.Revision)
                 return;
             _visualRevision = _gameplay.Revision;
-            var activeKeys = new HashSet<string>();
+            var activeKeys = new HashSet<string>(); // 活动标识集合
 
+            // 同步采集点标记并登记仍在场的标识。
             foreach (var node in _gameplay.ResourceNodes ?? Array.Empty<GameplayResourceNodeSnapshot>())
             {
-                var key = "resource:" + node.NodeId;
+                var key = "resource:" + node.NodeId; // 查找键
                 activeKeys.Add(key);
                 var marker = GetOrCreateMarker(key, PrimitiveType.Sphere,
                     node.ItemId == GameplayItemIds.Wood ? new Color(0.48f, 0.28f, 0.1f) : Color.gray);
@@ -585,9 +644,10 @@ namespace Haven.Framework.Demo
                 marker.transform.localScale = Vector3.one * 1.1f;
                 marker.SetActive(node.Remaining > 0);
             }
+            // 根据建筑标识恢复位置和朝向。
             foreach (var building in _gameplay.Buildings ?? Array.Empty<GameplayBuildingSnapshot>())
             {
-                var key = "building:" + building.BuildingId;
+                var key = "building:" + building.BuildingId; // 查找键
                 activeKeys.Add(key);
                 var marker = GetOrCreateMarker(key,
                     building.BuildingType == GameplayBuildingTypes.Firepit ? PrimitiveType.Cylinder : PrimitiveType.Cube,
@@ -598,22 +658,25 @@ namespace Haven.Framework.Demo
                     : new Vector3(2.5f, 1.5f, 0.3f);
                 marker.SetActive(true);
             }
+            // 按敌人状态更新目标位置与可见性。
             foreach (var enemy in _gameplay.Enemies ?? Array.Empty<GameplayEnemySnapshot>())
             {
-                var key = "enemy:" + enemy.EnemyId;
+                var key = "enemy:" + enemy.EnemyId; // 查找键
                 activeKeys.Add(key);
-                var marker = GetOrCreateMarker(key, PrimitiveType.Capsule, new Color(0.65f, 0.08f, 0.08f));
+                var marker = GetOrCreateMarker(key, PrimitiveType.Capsule, new Color(0.65f, 0.08f, 0.08f)); // 世界标记
                 marker.transform.position = enemy.Position;
                 marker.transform.localScale = new Vector3(0.8f, 1.2f, 0.8f);
                 marker.SetActive(enemy.IsAlive);
             }
 
-            var stale = new List<string>();
+            var stale = new List<string>(); // 失效项
+            // 先收集失效标记，遍历期间不直接修改字典。
             foreach (var pair in _gameplayVisuals)
             {
                 if (!activeKeys.Contains(pair.Key))
                     stale.Add(pair.Key);
             }
+            // 移除当前快照已经不包含的标记。
             foreach (var key in stale)
             {
                 if (_gameplayVisuals[key])
@@ -622,24 +685,28 @@ namespace Haven.Framework.Demo
             }
         }
 
+        // 以稳定标识复用场景对象，避免每次同步都重新创建。
+        // key（查找键）、type（数据类型）、color（控件颜色）。
         private GameObject GetOrCreateMarker(string key, PrimitiveType type, Color color)
         {
             if (_gameplayVisuals.TryGetValue(key, out var existing) && existing)
                 return existing;
-            var marker = GameObject.CreatePrimitive(type);
+            var marker = GameObject.CreatePrimitive(type); // 世界标记
             marker.name = "[WP4] " + key;
-            var collider = marker.GetComponent<Collider>();
+            var collider = marker.GetComponent<Collider>(); // 碰撞体
             if (collider)
                 Destroy(collider);
-            var renderer = marker.GetComponent<Renderer>();
+            var renderer = marker.GetComponent<Renderer>(); // 渲染器
             if (renderer)
                 renderer.material.color = color;
             _gameplayVisuals[key] = marker;
             return marker;
         }
 
+        // 销毁当前对局的临时标记。
         private void ClearGameplayVisuals()
         {
+            // 离开对局时回收全部临时表现对象。
             foreach (var marker in _gameplayVisuals.Values)
             {
                 if (marker)
@@ -649,8 +716,11 @@ namespace Haven.Framework.Demo
             _visualRevision = -1;
         }
 
+        // 统计指定物品在快照中的数量。
+        // player（玩家对象）、itemId（物品标识）。
         private static int Quantity(GameplayPlayerSnapshot player, string itemId)
         {
+            // 只累计目标物品，不混入其他材料。
             foreach (var item in player.Inventory ?? Array.Empty<GameplayInventoryItemSnapshot>())
             {
                 if (string.Equals(item.ItemId, itemId, StringComparison.Ordinal))
@@ -659,6 +729,8 @@ namespace Haven.Framework.Demo
             return 0;
         }
 
+        // 只比较地面平面的距离，忽略高度差。
+        // left（起点坐标）、right（终点坐标）。
         private static float HorizontalDistance(Vector3 left, Vector3 right)
         {
             left.y = 0f;

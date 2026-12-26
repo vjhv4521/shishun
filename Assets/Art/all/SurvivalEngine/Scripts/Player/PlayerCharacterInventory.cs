@@ -10,6 +10,7 @@ namespace SurvivalEngine
     /// Also spawn/unspawn equipment visual attachmments
     /// </summary>
 
+    // 联机背包用容器类别和槽位标识物品，数量由权威端维护。
     [RequireComponent(typeof(PlayerCharacter))]
     public class PlayerCharacterInventory : MonoBehaviour
     {
@@ -32,6 +33,7 @@ namespace SurvivalEngine
             equip_attachments = GetComponentsInChildren<EquipAttach>();
         }
 
+        // 只在单机或服务端初始化新背包，避免副本重复获得初始物资。
         private void Start()
         {
             bool has_inventory = PlayerData.Get().HasInventory(character.player_id);
@@ -40,7 +42,7 @@ namespace SurvivalEngine
             EquipData.size = 99; //Create the inventory, size doesnt matter for equip
 
             //If new game, add starting items
-            var networkAdapter = GetComponent<Haven.Gameplay.NetworkSurvivalPlayerAdapter>();
+            var networkAdapter = GetComponent<Haven.Gameplay.NetworkSurvivalPlayerAdapter>(); // 联机适配器
             if (!has_inventory && (!networkAdapter || networkAdapter.IsServerAuthority))
             {
                 InventoryData invdata = InventoryData.Get(InventoryType.Inventory, character.player_id);
@@ -217,6 +219,8 @@ namespace SurvivalEngine
             EatItem(InventoryData, slot);
         }
 
+        // 提交食用动作及来源槽，等待物品消耗结果。
+        // inventory（物品容器）、slot（槽位索引）。
         public void EatItem(InventoryData inventory, int slot)
         {
             Haven.Framework.Services.SurvivalCommand eatCommand = Haven.Framework.Services.SurvivalCommand.Create(
@@ -257,6 +261,8 @@ namespace SurvivalEngine
             DropItem(InventoryData, slot);
         }
 
+        // 请求从指定槽丢弃物品，避免本地重复生成掉落物。
+        // inventory（物品容器）、slot（槽位索引）。
         public void DropItem(InventoryData inventory, int slot)
         {
             Haven.Framework.Services.SurvivalCommand dropCommand = Haven.Framework.Services.SurvivalCommand.Create(
@@ -383,6 +389,8 @@ namespace SurvivalEngine
             }
         }
 
+        // 将装备请求指向物品所在容器与槽位。
+        // inventory（物品容器）、islot（物品格）。
         public void EquipItem(InventoryData inventory, int islot)
         {
             Haven.Framework.Services.SurvivalCommand equipCommand = Haven.Framework.Services.SurvivalCommand.Create(
@@ -401,6 +409,8 @@ namespace SurvivalEngine
             }
         }
 
+        // 请求卸下指定装备，让权威端处理归还。
+        // eslot 为装备格。
         public void UnequipItem(EquipSlot eslot)
         {
             Haven.Framework.Services.SurvivalCommand unequipCommand = Haven.Framework.Services.SurvivalCommand.Create(
@@ -474,6 +484,8 @@ namespace SurvivalEngine
             UnequipItemTo(InventoryData, eslot, islot);
         }
 
+        // 指定卸装后的目标位置，保留来源与去向的对应关系。
+        // inventory（物品容器）、eslot（装备格）、islot（物品格）。
         public void UnequipItemTo(InventoryData inventory, EquipSlot eslot, int islot)
         {
             Haven.Framework.Services.SurvivalCommand moveCommand = Haven.Framework.Services.SurvivalCommand.Create(
@@ -550,6 +562,8 @@ namespace SurvivalEngine
 
         //---- Swaps/Combine items slot1=selected, slot2=clicked -----
 
+        // 提交跨槽移动，路由接管后跳过本地搬运。
+        // islot1（第一物品格）、islot2（第二物品格）、limit_one_item（是否限制为单件）。
         public void MoveItem(ItemSlot islot1, ItemSlot islot2, bool limit_one_item = false)
         {
             InventoryData inventory1 = islot1.GetInventory();
@@ -563,6 +577,7 @@ namespace SurvivalEngine
             ItemData item1 = islot1.GetItem();
             ItemData item2 = islot2.GetItem();
 
+            // 仅对空的普通槽位发送单件拆分请求，装备栏走独立的穿戴规则。
             if (limit_one_item && iitem1 != null && iitem1.quantity > 1 && iitem2 == null &&
                 inventory2.type != InventoryType.Equipment)
             {
@@ -604,6 +619,8 @@ namespace SurvivalEngine
             }
         }
 
+        // 成对提交交换位置，避免只更新其中一个槽。
+        // inventory_data1（来源容器）、slot1（起始槽位）、inventory_data2（目标容器）、slot2（目标槽位）。
         public void SwapItems(InventoryData inventory_data1, int slot1, InventoryData inventory_data2, int slot2)
         {
             Haven.Framework.Services.SurvivalCommand moveCommand = Haven.Framework.Services.SurvivalCommand.Create(
@@ -617,6 +634,8 @@ namespace SurvivalEngine
             PlayerData.Get().SwapInventoryItems(inventory_data1, slot1, inventory_data2, slot2);
         }
 
+        // 将两槽组合操作交给同一次结算。
+        // inventory_data1（来源容器）、slot1（起始槽位）、inventory_data2（目标容器）、slot2（目标槽位）。
         public void CombineItems(InventoryData inventory_data1, int slot1, InventoryData inventory_data2, int slot2)
         {
             Haven.Framework.Services.SurvivalCommand moveCommand = Haven.Framework.Services.SurvivalCommand.Create(

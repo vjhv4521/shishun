@@ -4,14 +4,17 @@ using Xunit;
 
 namespace Haven.Gateway.Tests;
 
+// 检查任务请求与生成值的允许范围。
 public sealed class QuestPolicyTests
 {
+    // 建立合法任务请求作为对照。
     private static QuestGenerateRequest ValidRequest() => new(
         "request-1",
         "camp_guide",
         "营地需要什么？",
         new QuestContext(1, ["Wood", "Stone"], ["Food"]));
 
+    // 接受符合规则的任务。
     [Fact]
     public void ValidQuest_PassesPolicy()
     {
@@ -21,6 +24,8 @@ public sealed class QuestPolicyTests
         Assert.Null(QuestPolicy.ValidateGenerated(quest, ValidRequest()));
     }
 
+    // 拒绝超出策略的生成内容。
+    // type（数据类型）、target（操作目标）、count（数量）、reward（奖励物品）。
     [Theory]
     [InlineData("Destroy", "Wood", 3, "Food")]
     [InlineData("Collect", "Gold", 3, "Food")]
@@ -33,6 +38,7 @@ public sealed class QuestPolicyTests
         Assert.NotNull(QuestPolicy.ValidateGenerated(quest, ValidRequest()));
     }
 
+    // 空白玩家消息不能进入生成流程。
     [Fact]
     public void EmptyPlayerMessage_IsRejected()
     {

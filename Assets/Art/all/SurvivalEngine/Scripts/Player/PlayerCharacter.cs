@@ -16,6 +16,7 @@ namespace SurvivalEngine
     /// Main character script, contains code for movement and for player controls/commands
     /// </summary>
 
+    // 角色在单机直接读取本机输入，联机时区分本地采集与权威运动。
     [RequireComponent(typeof(Rigidbody))]
     [RequireComponent(typeof(PlayerCharacterCombat))]
     [RequireComponent(typeof(PlayerCharacterAttribute))]
@@ -85,9 +86,9 @@ namespace SurvivalEngine
 
         private Vector3 controls_move;
         private Vector3 controls_freelook;
-        private bool network_input_enabled = false;
-        private bool network_local_input_only = false;
-        private Vector3 network_move_input;
+        private bool network_input_enabled = false; // 是否启用网络输入
+        private bool network_local_input_only = false; // 是否只采集本地输入
+        private Vector3 network_move_input; // 网络移动方向
 
         private ActionSleep sleep_target = null;
         private Coroutine action_routine = null;
@@ -102,8 +103,8 @@ namespace SurvivalEngine
 
         private static PlayerCharacter player_first = null;
         private static List<PlayerCharacter> players_list = new List<PlayerCharacter>();
-        private PlayerControlsMouse subscribed_mouse;
-        private TheGame subscribed_game;
+        private PlayerControlsMouse subscribed_mouse; // 已绑定的鼠标输入源
+        private TheGame subscribed_game; // 已订阅的游戏实例
 
         void Awake()
         {
@@ -127,6 +128,7 @@ namespace SurvivalEngine
             fall_vect = Vector3.down * fall_speed;
         }
 
+        // 向原订阅对象解绑鼠标和暂停事件，并在首个角色销毁后更新引用。
         private void OnDestroy()
         {
             if (subscribed_mouse != null)
@@ -143,6 +145,7 @@ namespace SurvivalEngine
                 player_first = players_list.Count > 0 ? players_list[0] : null;
         }
 
+        // 保留本次绑定的鼠标与游戏实例，切场景后也能准确解绑。
         private void Start()
         {
             subscribed_mouse = PlayerControlsMouse.Get();
@@ -176,6 +179,7 @@ namespace SurvivalEngine
             UpdateControls();
         }
 
+        // 仅采集本地输入的副本不参与物理推进，避免与服务器重复移动。
         void FixedUpdate()
         {
             if (TheGame.Get().IsPaused() || network_local_input_only)
@@ -215,6 +219,7 @@ namespace SurvivalEngine
                 auto_move = false;
         }
 
+        // 优先消费外部移动向量并限制幅度，本机拥有者使用零号输入设备。
         private void UpdateControls()
         {
             if (network_input_enabled)
@@ -228,7 +233,7 @@ namespace SurvivalEngine
                 return;
 
             //Controls
-            PlayerControls controls = PlayerControls.Get(network_local_input_only ? 0 : player_id);
+            PlayerControls controls = PlayerControls.Get(network_local_input_only ? 0 : player_id); // 玩家输入
             if (controls == null)
                 return;
             PlayerControlsMouse mcontrols = PlayerControlsMouse.Get();
@@ -360,6 +365,7 @@ namespace SurvivalEngine
             }
         }
 
+        // 自动寻路以外的移动也接受网络提供的方向。
         private Vector3 FindMovementDirection()
         {
             Vector3 tmove = Vector3.zero;
@@ -405,6 +411,7 @@ namespace SurvivalEngine
             return tmove;
         }
 
+        // 网络驱动时沿用计算出的朝向，不使用本机鼠标重新瞄准。
         private Vector3 FindFacingDirection()
         {
             Vector3 tfacing = Vector3.zero;
@@ -589,6 +596,8 @@ namespace SurvivalEngine
 
         //----- Player Orders ----------
 
+        // 将目标世界坐标交给命令路由，已接管的移动不再本地执行。
+        // pos 为目标世界坐标。
         public void MoveTo(Vector3 pos)
         {
             Haven.Framework.Services.SurvivalCommand command = Haven.Framework.Services.SurvivalCommand.Create(
@@ -658,8 +667,11 @@ namespace SurvivalEngine
             Interact(selectable, selectable.GetClosestInteractPoint(GetInteractCenter()));
         }
 
+        // 联机交互通过命令定位目标，避免两端各触发一次。
+        // selectable（可交互对象）、pos（目标世界坐标）。
         public void Interact(Selectable selectable, Vector3 pos)
         {
+            // 与管事交谈是本机界面动作，只有靠近的本地拥有者才能打开面板。
             if (Haven.Gameplay.SurvivalMultiplayerRuntime.IsActive() && selectable &&
                 selectable.GetComponent<Haven.Camp.CampQuestSteward>() &&
                 Haven.Gameplay.SurvivalMultiplayerRuntime.GetLocalPlayer() == this)
@@ -668,6 +680,7 @@ namespace SurvivalEngine
                     UnityEngine.Object.FindAnyObjectByType<Haven.Camp.CampQuestPanel>()?.Open();
                 return;
             }
+            // 其他交互使用目标的稳定标识，跨客户端不能直接引用场景对象。
             Haven.Framework.Services.SurvivalCommand command = Haven.Framework.Services.SurvivalCommand.Create(
                 Haven.Framework.Services.SurvivalCommandType.Interact);
             command.TargetUid = selectable != null ? selectable.GetUID() : "";
@@ -738,9 +751,10 @@ namespace SurvivalEngine
                 AttackNearest();
         }
 
+        // 将正面攻击意图交由联机端处理。
         public void AttackFront()
         {
-            var networkTarget = Destructible.GetNearestAutoAttack(this, GetInteractCenter(), Combat.GetAttackRange() + 2f);
+            var networkTarget = Destructible.GetNearestAutoAttack(this, GetInteractCenter(), Combat.GetAttackRange() + 2f); // 联机交互目标
             Haven.Framework.Services.SurvivalCommand networkAttack = Haven.Framework.Services.SurvivalCommand.Create(
                 Haven.Framework.Services.SurvivalCommandType.Attack);
             networkAttack.TargetUid = networkTarget ? networkTarget.GetUID() : string.Empty;
@@ -751,6 +765,8 @@ namespace SurvivalEngine
             Combat.Attack();
         }
 
+        // 联网时请求权威端判定攻击，本地路径保留原战斗规则。
+        // target 为操作目标。
         public void Attack(Destructible target)
         {
             Haven.Framework.Services.SurvivalCommand command = Haven.Framework.Services.SurvivalCommand.Create(
@@ -818,19 +834,25 @@ namespace SurvivalEngine
             Attack(destruct);
         }
 
+        // 启用外部输入并保存本次移动向量。
+        // movement 为世界移动向量。
         public void SetNetworkMoveInput(Vector3 movement)
         {
             network_input_enabled = true;
+            // 联机只同步地面移动，去掉竖直分量并限制斜向输入的最大速度。
             movement.y = 0f;
             network_move_input = Vector3.ClampMagnitude(movement, 1f);
         }
 
+        // 撤销网络驱动，清除上一帧残留输入。
         public void ClearNetworkMoveInput()
         {
             network_input_enabled = false;
             network_move_input = Vector3.zero;
         }
 
+        // 指定此副本是否只负责采集本机操作。
+        // value 表示是否只读取本机输入。
         public void SetNetworkLocalInputOnly(bool value)
         {
             network_local_input_only = value;
@@ -1285,17 +1307,20 @@ namespace SurvivalEngine
             return nearest;
         }
 
+        // 联机优先找本机角色，避免把最早生成的远端玩家当作自己。
         public static PlayerCharacter GetFirst()
         {
-            PlayerCharacter local = Haven.Gameplay.SurvivalMultiplayerRuntime.GetLocalPlayer();
+            PlayerCharacter local = Haven.Gameplay.SurvivalMultiplayerRuntime.GetLocalPlayer(); // 本机对象
             if (local != null)
                 return local;
             return player_first;
         }
 
+        // 按玩家编号查找角色，并兼容联机本地玩家映射。
+        // player_id 为玩家编号。
         public static PlayerCharacter Get(int player_id=0)
         {
-            PlayerCharacter local = Haven.Gameplay.SurvivalMultiplayerRuntime.GetLocalPlayer();
+            PlayerCharacter local = Haven.Gameplay.SurvivalMultiplayerRuntime.GetLocalPlayer(); // 本机对象
             if (local != null && (player_id == 0 || player_id == local.player_id))
                 return local;
             foreach (PlayerCharacter player in players_list)

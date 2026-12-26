@@ -8,13 +8,17 @@ namespace SurvivalEngine
 {
 
     //Script to manage transitions between scenes
+    // 将原场景导航接入统一的加载流程。
     public class SceneNav
     {
+        // 重新加载当前场景也要执行框架切换流程。
         public static void RestartLevel()
         {
             SceneTransitionService.LoadScene(SceneManager.GetActiveScene().name);
         }
 
+        // 按场景名发起切换，交给过渡服务管理进度。
+        // scene 为场景。
         public static void GoTo(string scene)
         {
             SceneTransitionService.LoadScene(scene);

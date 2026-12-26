@@ -10,6 +10,7 @@ namespace SurvivalEngine {
     /// In-Game UI, specific to one player
     /// </summary>
 
+    // 将网络角色编号映射到本机界面槽。
     public class PlayerUI : UIPanel
     {
         [Header("Player")]
@@ -246,9 +247,11 @@ namespace SurvivalEngine {
             return false;
         }
 
+        // 本机拥有者固定使用第一套界面，其他玩家仍按原编号查询。
+        // player_id 为玩家编号。
         public static PlayerUI Get(int player_id=0)
         {
-            PlayerCharacter local = Haven.Gameplay.SurvivalMultiplayerRuntime.GetLocalPlayer();
+            PlayerCharacter local = Haven.Gameplay.SurvivalMultiplayerRuntime.GetLocalPlayer(); // 本机对象
             if (local != null && player_id == local.player_id)
                 player_id = 0;
             foreach (PlayerUI ui in ui_list)

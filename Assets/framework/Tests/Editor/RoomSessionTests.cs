@@ -4,13 +4,15 @@ using NUnit.Framework;
 
 namespace Haven.Framework.Tests
 {
+    // 验证成员变更对房主、准备状态及对局阶段的影响。
     public sealed class RoomSessionTests
     {
+        // 创建者默认就绪并拥有房主权限。
         [Test]
         public void Create_MakesCreatorReadyHost()
         {
             var room = CreateRoom();
-            var member = room.SnapshotFor(10).Members[0];
+            var member = room.SnapshotFor(10).Members[0]; // 房间成员
 
             Assert.AreEqual(RoomPhase.Lobby, room.Phase);
             Assert.AreEqual(10, member.MemberId);
@@ -18,6 +20,7 @@ namespace Haven.Framework.Tests
             Assert.IsTrue(member.IsReady);
         }
 
+        // 拒绝同名成员及第五名玩家。
         [Test]
         public void Join_RejectsDuplicateNameAndFifthMember()
         {
@@ -26,12 +29,13 @@ namespace Haven.Framework.Tests
             Assert.IsTrue(room.Join(30, "Third").Succeeded);
             Assert.IsTrue(room.Join(40, "Fourth").Succeeded);
 
-            var duplicateRoom = CreateRoom();
+            var duplicateRoom = CreateRoom(); // 重复房间
             Assert.IsTrue(duplicateRoom.Join(20, "Guest").Succeeded);
             Assert.AreEqual(RoomErrorCodes.DuplicateName, duplicateRoom.Join(30, "guest").Error.Code);
             Assert.AreEqual(RoomErrorCodes.Full, room.Join(50, "Fifth").Error.Code);
         }
 
+        // 拒绝不符合规则的昵称。
         [Test]
         public void Join_RejectsInvalidName()
         {
@@ -42,6 +46,7 @@ namespace Haven.Framework.Tests
             Assert.AreEqual(RoomErrorCodes.InvalidName, result.Error.Code);
         }
 
+        // 客机可以准备也可以取消。
         [Test]
         public void Guest_CanReadyAndCancelReady()
         {
@@ -52,6 +57,7 @@ namespace Haven.Framework.Tests
             Assert.IsFalse(room.SetReady(20, false).Value.Members[1].IsReady);
         }
 
+        // 核对身份、最低人数和全员准备限制。
         [Test]
         public void Start_RejectsNonHostMinimumPlayersAndUnreadyGuest()
         {
@@ -63,6 +69,7 @@ namespace Haven.Framework.Tests
             Assert.AreEqual(RoomErrorCodes.NotReady, room.BeginLoading(10).Error.Code);
         }
 
+        // 客机全部准备后允许开局。
         [Test]
         public void Start_SucceedsWhenEveryGuestIsReady()
         {
@@ -78,6 +85,7 @@ namespace Haven.Framework.Tests
             Assert.AreEqual(RoomPhase.InGame, room.Phase);
         }
 
+        // 房主离开时按入房顺序移交权限。
         [Test]
         public void HostLeave_TransfersHostByJoinOrder()
         {
@@ -93,6 +101,7 @@ namespace Haven.Framework.Tests
             Assert.IsTrue(snapshot.Members[0].IsReady);
         }
 
+        // 加载回退后客机需重新准备。
         [Test]
         public void LoadingDisconnectRollback_ReturnsLobbyAndClearsGuestReady()
         {
@@ -111,6 +120,7 @@ namespace Haven.Framework.Tests
             Assert.IsFalse(snapshot.Members[1].IsReady);
         }
 
+        // 对局中最后一人也能离开。
         [Test]
         public void InGameDisconnect_CanLeaveRoomEmpty()
         {
@@ -126,6 +136,7 @@ namespace Haven.Framework.Tests
             Assert.IsTrue(room.IsEmpty);
         }
 
+        // 游戏中加入的成员直接就绪。
         [Test]
         public void Join_InGameAllowsLatePlayerAndMarksReady()
         {
@@ -142,6 +153,7 @@ namespace Haven.Framework.Tests
             Assert.IsTrue(result.Value.Members[2].IsReady);
         }
 
+        // 加载期间禁止插入新成员。
         [Test]
         public void Join_LoadingStillRejectsPlayer()
         {
@@ -156,6 +168,8 @@ namespace Haven.Framework.Tests
             Assert.AreEqual(RoomErrorCodes.InProgress, result.Error.Code);
         }
 
+        // 建立带初始房主的测试房间。
+        // maximumPlayers 为房间人数上限。
         private static RoomSession CreateRoom(int maximumPlayers = 4)
         {
             var result = RoomSession.Create("123456", maximumPlayers, 2, 10, "Host");

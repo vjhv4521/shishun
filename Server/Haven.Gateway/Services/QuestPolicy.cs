@@ -2,11 +2,14 @@ using Haven.Gateway.Contracts;
 
 namespace Haven.Gateway.Services;
 
+// 限制玩家输入与模型可生成的任务值。
 public static class QuestPolicy
 {
-    private static readonly HashSet<string> ServerTargets = new(StringComparer.Ordinal) { "Wood", "Stone" };
-    private static readonly HashSet<string> ServerRewards = new(StringComparer.Ordinal) { "Food" };
+    private static readonly HashSet<string> ServerTargets = new(StringComparer.Ordinal) { "Wood", "Stone" }; // 服务端允许的目标
+    private static readonly HashSet<string> ServerRewards = new(StringComparer.Ordinal) { "Food" }; // 服务端允许的奖励
 
+    // 拒绝缺少有效输入或上下文的请求。
+    // request 为请求数据。
     public static string? ValidateRequest(QuestGenerateRequest? request)
     {
         if (request is null)
@@ -28,6 +31,8 @@ public static class QuestPolicy
         return null;
     }
 
+    // 按服务端允许的类型、物品和数量判断生成结果。
+    // quest（任务）、request（请求数据）。
     public static string? ValidateGenerated(DeepSeekQuestPayload? quest, QuestGenerateRequest request)
     {
         if (quest is null)
@@ -45,6 +50,8 @@ public static class QuestPolicy
         return null;
     }
 
+    // 检查输入是否属于允许值集合。
+    // values（待核对的值）、serverValues（服务端允许值）。
     private static bool HasAllowedValue(IEnumerable<string>? values, HashSet<string> serverValues)
     {
         return values is not null && values.Any(serverValues.Contains);

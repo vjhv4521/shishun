@@ -56,6 +56,7 @@ Shader "FX/Grass"
             #pragma exclude_renderers gles gles3 glcore
 
             #define SURVIVAL_GRASS_FORWARD_PASS 1
+            // 前向渲染从工程迁移后的目录读取草地共用实现。
             #include "Assets/Art/all/SurvivalEngine/Materials/FX/GrassPass.hlsl"
             ENDHLSL
         }
@@ -79,6 +80,7 @@ Shader "FX/Grass"
             #pragma exclude_renderers gles gles3 glcore
 
             #define SURVIVAL_GRASS_SHADOW_PASS 1
+            // 阴影绘制引用同一份顶点逻辑，保持投影与草叶姿态一致。
             #include "Assets/Art/all/SurvivalEngine/Materials/FX/GrassPass.hlsl"
             ENDHLSL
         }

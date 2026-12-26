@@ -13,22 +13,26 @@ using UnityEngine.TestTools;
 
 namespace Haven.Network.PlayModeTests
 {
+    // 在播放模式观察主机认证、场景切换和营地服务。
     public sealed class RoomHostPlayModeTests
     {
+        // 主机完成认证后可以正常关闭。
         [UnityTest]
         [Timeout(30000)]
         public IEnumerator FrameworkDemo_HostAuthenticatesAndStopsCleanly()
         {
-            var operation = SceneManager.LoadSceneAsync("FrameworkDemo", LoadSceneMode.Single);
+            var operation = SceneManager.LoadSceneAsync("FrameworkDemo", LoadSceneMode.Single); // 进行中的操作
             Assert.IsNotNull(operation);
+            // 等待演示场景进入运行状态。
             while (!operation.isDone)
                 yield return null;
             yield return null;
 
-            var bootstrap = GameBootstrap.Instance;
+            var bootstrap = GameBootstrap.Instance; // 框架入口
             Assert.IsNotNull(bootstrap);
             bootstrap.RestartForCurrentScene();
-            var startupDeadline = Time.realtimeSinceStartup + 15f;
+            var startupDeadline = Time.realtimeSinceStartup + 15f; // 启动截止时刻
+            // 在超时前等待框架完成启动。
             while (bootstrap.State == BootstrapState.Starting && Time.realtimeSinceStartup < startupDeadline)
                 yield return null;
             Assert.AreEqual(BootstrapState.Running, bootstrap.State, bootstrap.LastError?.ToString());
@@ -46,6 +50,7 @@ namespace Haven.Network.PlayModeTests
             Assert.IsTrue(completed);
             Assert.IsTrue(result.Succeeded, result.Error?.ToString());
             Assert.IsTrue(host.IsHosting);
+            // 认证成功后再核对房主和连接状态，最后检查停止流程。
             Assert.IsTrue(network.IsConnected);
             Assert.AreEqual(NetworkState.Connected, network.State);
             Assert.GreaterOrEqual(network.ConnectedPeerCount, 1);
@@ -63,16 +68,17 @@ namespace Haven.Network.PlayModeTests
             yield return null;
         }
 
+        // 从菜单到地图后管事和委托仍可使用。
         [UnityTest]
         [Timeout(60000)]
         public IEnumerator MainMenuToWorldGenMap_PreservesCampStewardAndQuestServices()
         {
             yield return LoadScene("MainMenu");
 
-            var bootstrap = GameBootstrap.Instance;
+            var bootstrap = GameBootstrap.Instance; // 框架入口
             Assert.IsNotNull(bootstrap, "MainMenu must create the persistent framework bootstrap.");
 
-            var transition = SceneTransitionService.LoadScene("WorldGenMap");
+            var transition = SceneTransitionService.LoadScene("WorldGenMap"); // 场景切换请求
             yield return transition;
             Assert.IsTrue(transition.Succeeded, transition.Error);
             yield return null;
@@ -83,7 +89,8 @@ namespace Haven.Network.PlayModeTests
                 "Loading WorldGenMap from MainMenu must preserve the camp steward.");
 
             bootstrap.RestartForCurrentScene();
-            var deadline = Time.realtimeSinceStartup + 20f;
+            var deadline = Time.realtimeSinceStartup + 20f; // 等待截止时刻
+            // 等待切换后的框架重新就绪。
             while (bootstrap.State == BootstrapState.Starting && Time.realtimeSinceStartup < deadline)
                 yield return null;
 
@@ -95,10 +102,13 @@ namespace Haven.Network.PlayModeTests
             yield return LoadScene("MainMenu");
         }
 
+        // 等待目标场景加载结束再进行断言。
+        // sceneName 为场景名称。
         private static IEnumerator LoadScene(string sceneName)
         {
-            var operation = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Single);
+            var operation = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Single); // 进行中的操作
             Assert.IsNotNull(operation, $"Could not load scene: {sceneName}");
+            // 场景可用后才继续读取对象。
             while (!operation.isDone)
                 yield return null;
         }
