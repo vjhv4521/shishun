@@ -129,6 +129,7 @@ namespace Haven.Framework.Editor
             var namedTarget = NamedBuildTarget.Standalone; // 目标平台
             var previousBackend = PlayerSettings.GetScriptingBackend(namedTarget); // 原脚本后端
             var previousHybridClrEnabled = SettingsUtil.Enable; // 原热更开关
+            var previousSubtarget = EditorUserBuildSettings.standaloneBuildSubtarget;
             var windowsPlatformName = BuildPipeline.GetBuildTargetName(BuildTarget.StandaloneWindows64); // Windows平台名
             var previousCreateSolution = EditorUserBuildSettings.GetPlatformSettings(windowsPlatformName, "CreateSolution"); // 原解决方案生成设置
             var hotUpdateSettings = AssetDatabase.LoadAssetAtPath<HotUpdateSettings>("Assets/Resources/HavenHotUpdateSettings.asset"); // 热更配置
@@ -157,6 +158,7 @@ namespace Haven.Framework.Editor
             {
                 // The authoritative server contains only AOT code and must not be
                 // rewritten to IL2CPP by HybridCLR's client-side build processor.
+                EditorUserBuildSettings.standaloneBuildSubtarget = subtarget;
                 SettingsUtil.Enable = backend == ScriptingImplementation.IL2CPP;
                 PlayerSettings.SetScriptingBackend(namedTarget, backend);
                 // Unity 6 remembers "Create Visual Studio Solution" as a per-platform
@@ -233,6 +235,7 @@ namespace Haven.Framework.Editor
                 }
                 AssetDatabase.SaveAssets();
                 EditorUserBuildSettings.SetPlatformSettings(windowsPlatformName, "CreateSolution", previousCreateSolution);
+                EditorUserBuildSettings.standaloneBuildSubtarget = previousSubtarget;
                 PlayerSettings.SetScriptingBackend(namedTarget, previousBackend);
                 SettingsUtil.Enable = previousHybridClrEnabled;
             }

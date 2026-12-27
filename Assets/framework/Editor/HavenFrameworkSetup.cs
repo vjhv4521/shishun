@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using Haven.Framework.HotUpdate;
 using HybridCLR.Editor;
 using HybridCLR.Editor.Commands;
@@ -9,6 +10,7 @@ using HybridCLR.Editor.Installer;
 using HybridCLR.Editor.Settings;
 using UnityEditor;
 using UnityEditor.Build;
+using UnityEditor.Build.Player;
 using UnityEditorInternal;
 using UnityEngine;
 using YooAsset.Editor;
@@ -63,9 +65,27 @@ namespace Haven.Framework.Editor
             if (!installer.HasInstalledHybridCLR())
                 throw new InvalidOperationException("HybridCLR is not installed. Run Haven/Framework/2. Install HybridCLR Runtime first.");
 
-            PrebuildCommand.GenerateAll();
-            CopyGeneratedAssemblies(includeAotMetadata: true);
-            Debug.Log("[Haven] HybridCLR generation and DLL asset preparation completed.");
+            var target = EditorUserBuildSettings.activeBuildTarget;
+            var isStandalone = BuildPipeline.GetBuildTargetGroup(target) == BuildTargetGroup.Standalone;
+            var previousSubtarget = EditorUserBuildSettings.standaloneBuildSubtarget;
+            try
+            {
+                // HybridCLR's stripped-AOT step internally invokes BuildPlayer and inherits
+                // this global editor setting. A previous server build can leave it on Server,
+                // which then incorrectly requires the optional Dedicated Server module even
+                // when generating DLLs for the regular Windows Host/client build.
+                if (isStandalone)
+                    EditorUserBuildSettings.standaloneBuildSubtarget = StandaloneBuildSubtarget.Player;
+
+                GenerateAllForPlayer(target);
+                CopyGeneratedAssemblies(includeAotMetadata: true);
+                Debug.Log("[Haven] HybridCLR generation and DLL asset preparation completed.");
+            }
+            finally
+            {
+                if (isStandalone)
+                    EditorUserBuildSettings.standaloneBuildSubtarget = previousSubtarget;
+            }
         }
 
         // 仅刷新业务程序集，适合基础层没有变化的情形。
@@ -73,9 +93,139 @@ namespace Haven.Framework.Editor
         public static void CompileHotfixOnly()
         {
             SetupProject();
-            CompileDllCommand.CompileDll(EditorUserBuildSettings.activeBuildTarget, EditorUserBuildSettings.development);
+            CompilePlayerDlls(EditorUserBuildSettings.activeBuildTarget, EditorUserBuildSettings.development);
             CopyGeneratedAssemblies(includeAotMetadata: false);
             Debug.Log("[Haven] Hotfix DLL compilation completed.");
+        }
+
+        private static void GenerateAllForPlayer(BuildTarget target)
+        {
+            // HybridCLR 6.x compiles StripAOTDllCommand with UNITY_SERVER when the
+            // currently selected Unity 6 platform profile is Server. In that case its
+            // BuildPlayerOptions unconditionally requests StandaloneBuildSubtarget.Server,
+            // even after EditorUserBuildSettings has been switched back to Player.
+            // Run the official generation stages in the same order, replacing only the
+            // two build stages that need an explicit Player subtarget.
+            CompilePlayerDlls(target, EditorUserBuildSettings.development);
+            Il2CppDefGeneratorCommand.GenerateIl2CppDef();
+            LinkGeneratorCommand.GenerateLinkXml(target);
+            GenerateStrippedAotDllsForPlayer(target);
+            MethodBridgeGeneratorCommand.GenerateMethodBridgeAndReversePInvokeWrapper(target);
+            AOTReferenceGeneratorCommand.GenerateAOTGenericReference(target);
+        }
+
+        private static void CompilePlayerDlls(BuildTarget target, bool developmentBuild)
+        {
+            var outputDirectory = SettingsUtil.GetHotUpdateDllsOutputDirByTarget(target);
+            Directory.CreateDirectory(outputDirectory);
+            PlayerBuildInterface.CompilePlayerScripts(
+                new ScriptCompilationSettings
+                {
+                    group = BuildPipeline.GetBuildTargetGroup(target),
+                    target = target,
+                    subtarget = IsStandaloneTarget(target) ? (int)StandaloneBuildSubtarget.Player : 0,
+                    options = developmentBuild
+                        ? ScriptCompilationOptions.DevelopmentBuild
+                        : ScriptCompilationOptions.None
+                },
+                outputDirectory);
+            Debug.Log($"[Haven] Player hotfix DLL compilation completed: target={target}, output={outputDirectory}");
+        }
+
+        private static void GenerateStrippedAotDllsForPlayer(BuildTarget target)
+        {
+            var outputDirectory = $"{SettingsUtil.HybridCLRDataDir}/StrippedAOTDllsTempProj/{target}";
+            BashUtil.RemoveDir(outputDirectory);
+
+            var buildOptions = BuildOptions.CleanBuildCache;
+            var development = EditorUserBuildSettings.development;
+            if (development)
+                buildOptions |= BuildOptions.Development;
+            if (EditorUserBuildSettings.allowDebugging && development)
+                buildOptions |= BuildOptions.AllowDebugging;
+            if (EditorUserBuildSettings.connectProfiler && development)
+                buildOptions |= BuildOptions.ConnectWithProfiler;
+            if (EditorUserBuildSettings.buildWithDeepProfilingSupport && development)
+                buildOptions |= BuildOptions.EnableDeepProfilingSupport;
+
+            var previousBuildScriptsOnly = EditorUserBuildSettings.buildScriptsOnly;
+            var previousBuildLocation = EditorUserBuildSettings.GetBuildLocation(target);
+#if UNITY_EDITOR_WIN
+            var previousCreateSolution = UnityEditor.WindowsStandalone.UserBuildSettings.createSolution;
+#endif
+            try
+            {
+                SetMethodBridgeDevelopmentCheckDisabled(true);
+                EditorUserBuildSettings.buildScriptsOnly = true;
+                var location = GetStrippedAotBuildLocation(outputDirectory, target);
+                EditorUserBuildSettings.SetBuildLocation(target, location);
+#if UNITY_EDITOR_WIN
+                if (IsWindowsStandaloneTarget(target))
+                    UnityEditor.WindowsStandalone.UserBuildSettings.createSolution = true;
+#endif
+                Debug.Log($"[Haven] Generating stripped AOT DLLs for Player: target={target}, options={buildOptions}");
+                var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray(),
+                    locationPathName = location,
+                    options = buildOptions,
+                    target = target,
+                    targetGroup = BuildPipeline.GetBuildTargetGroup(target),
+                    subtarget = IsStandaloneTarget(target) ? (int)StandaloneBuildSubtarget.Player : 0
+                });
+                if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+                {
+                    throw new BuildFailedException(
+                        $"Generate stripped AOT DLLs for Player failed: {report.summary.result}, errors={report.summary.totalErrors}.");
+                }
+            }
+            finally
+            {
+                SetMethodBridgeDevelopmentCheckDisabled(false);
+                EditorUserBuildSettings.buildScriptsOnly = previousBuildScriptsOnly;
+                EditorUserBuildSettings.SetBuildLocation(target, previousBuildLocation);
+#if UNITY_EDITOR_WIN
+                if (IsWindowsStandaloneTarget(target))
+                    UnityEditor.WindowsStandalone.UserBuildSettings.createSolution = previousCreateSolution;
+#endif
+            }
+
+            Debug.Log($"[Haven] Stripped AOT DLL generation completed: target={target}, output={outputDirectory}");
+        }
+
+        private static string GetStrippedAotBuildLocation(string outputDirectory, BuildTarget target)
+        {
+            return target switch
+            {
+                BuildTarget.StandaloneWindows or BuildTarget.StandaloneWindows64 =>
+                    $"{outputDirectory}/{PlayerSettings.productName}.exe",
+                BuildTarget.StandaloneLinux64 => $"{outputDirectory}/{PlayerSettings.productName}",
+                _ => outputDirectory
+            };
+        }
+
+        private static bool IsWindowsStandaloneTarget(BuildTarget target)
+        {
+            return target == BuildTarget.StandaloneWindows || target == BuildTarget.StandaloneWindows64;
+        }
+
+        private static bool IsStandaloneTarget(BuildTarget target)
+        {
+            return BuildPipeline.GetBuildTargetGroup(target) == BuildTargetGroup.Standalone;
+        }
+
+        private static void SetMethodBridgeDevelopmentCheckDisabled(bool disabled)
+        {
+            // HybridCLR exposes this switch through an internal class, so it cannot
+            // be referenced directly from the project's editor assembly.
+            var checkSettingsType = typeof(PrebuildCommand).Assembly.GetType(
+                "HybridCLR.Editor.BuildProcessors.CheckSettings", throwOnError: true);
+            var property = checkSettingsType.GetProperty(
+                "DisableMethodBridgeDevelopmentFlagChecking",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            if (property == null)
+                throw new MissingMemberException(checkSettingsType.FullName, "DisableMethodBridgeDevelopmentFlagChecking");
+            property.SetValue(null, disabled);
         }
 
         // 汇总配置缺口，阻止带有缺失依赖的发布。

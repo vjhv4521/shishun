@@ -117,3 +117,6 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Local presentation build workspace (dependencies, screenshots and previews)
+/.codex-ppt-build/
